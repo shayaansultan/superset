@@ -14,6 +14,13 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+"""Command to prune stale rows from the global ``Log`` table.
+
+Rows older than a configurable retention period (in days) are deleted in
+batches.  An optional ``max_rows_per_run`` cap prevents a single execution
+from removing an unbounded number of rows.
+"""
+
 import logging
 import time
 from datetime import datetime, timedelta

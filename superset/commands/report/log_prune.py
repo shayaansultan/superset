@@ -14,6 +14,14 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+"""Command to prune execution logs from all report schedules.
+
+Each :class:`~superset.reports.models.ReportSchedule` carries its own
+``log_retention`` period (in days).  This command iterates over every
+schedule and bulk-deletes execution log entries older than that
+per-schedule retention window.
+"""
+
 import logging
 from datetime import datetime, timedelta
 
@@ -30,12 +38,23 @@ logger = logging.getLogger(__name__)
 
 
 class AsyncPruneReportScheduleLogCommand(BaseCommand):
-    """
-    Prunes logs from all report schedules
+    """Prune execution logs from all report schedules.
+
+    For each :class:`~superset.reports.models.ReportSchedule` that defines a
+    ``log_retention`` value, log entries older than that many days are deleted
+    via :meth:`ReportScheduleDAO.bulk_delete_logs`.  Schedules without a
+    retention setting are skipped.  Any per-schedule deletion errors are
+    collected and raised together as a
+    :class:`~superset.commands.report.exceptions.ReportSchedulePruneLogError`.
     """
 
     @transaction()
     def run(self) -> None:
+        """Execute the prune across all report schedules.
+
+        :raises ReportSchedulePruneLogError: If any schedule's log deletion
+            encounters a SQLAlchemy error.
+        """
         self.validate()
         prune_errors = []
 
@@ -60,4 +79,5 @@ class AsyncPruneReportScheduleLogCommand(BaseCommand):
             raise ReportSchedulePruneLogError(";".join(prune_errors))
 
     def validate(self) -> None:
+        """Validate preconditions (no-op for this command)."""
         pass
