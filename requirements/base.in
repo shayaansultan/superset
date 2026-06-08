@@ -36,9 +36,11 @@ pyopenssl>=26.0.0,<27.0.0
 # Security: CVE-2026-25645 (MEDIUM) - Insecure Temporary File
 requests>=2.33.0,<3.0.0
 
-# 5.0.0 has a sensitive deprecation used in other libs
-# -> https://github.com/aio-libs/async-timeout/blob/master/CHANGES.rst#500-2024-10-31
-async_timeout>=4.0.0,<5.0.0
+# async-timeout 5.0 dropped the sync context manager (deprecated since 4.0).
+# No code in Superset imports async_timeout and no transitive dependency requires
+# it on Python >=3.11.3 (redis-py uses stdlib asyncio.Timeout instead).
+# Kept as an explicit pin for older-Python compat; safe on 5.x.
+async_timeout>=5.0.0,<6.0.0
 
 # Known issue with 6.7.0 breaking a unit test, probably easy to fix, but will require
 # a bit of attention to bump.
