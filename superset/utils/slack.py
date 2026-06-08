@@ -24,7 +24,6 @@ from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
-from superset import feature_flag_manager
 from superset.exceptions import SupersetException
 from superset.extensions import cache_manager
 from superset.reports.schemas import SlackChannelSchema
@@ -177,24 +176,6 @@ def get_channels_with_search(
             )
         ]
     return channels
-
-
-def should_use_v2_api() -> bool:
-    if not feature_flag_manager.is_feature_enabled("ALERT_REPORT_SLACK_V2"):
-        return False
-    try:
-        client = get_slack_client()
-        client.conversations_list()
-        logger.info("Slack API v2 is available")
-        return True
-    except SlackApiError:
-        # use the v1 api but warn with a deprecation message
-        logger.warning(
-            """Your current Slack scopes are missing `channels:read`. Please add
-            this to your Slack app in order to continue using the v1 API. Support
-            for the old Slack API will be removed in Superset version 6.0.0."""
-        )
-        return False
 
 
 def get_user_avatar(email: str, client: WebClient = None) -> str:

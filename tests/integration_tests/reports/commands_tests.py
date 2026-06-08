@@ -66,7 +66,6 @@ from superset.models.slice import Slice
 from superset.reports.models import (
     ReportDataFormat,
     ReportExecutionLog,
-    ReportRecipientType,
     ReportSchedule,
     ReportScheduleType,
     ReportScheduleValidatorType,
@@ -1322,191 +1321,12 @@ def test_email_dashboard_report_schedule_force_screenshot(
         assert_log(ReportState.SUCCESS)
 
 
-@pytest.mark.usefixtures("create_report_slack_chart")
-@patch("superset.commands.report.execute.get_channels_with_search")
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=True)
-@patch("superset.reports.notifications.slackv2.get_slack_client")
-@patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
-def test_slack_chart_report_schedule_converts_to_v2(
-    screenshot_mock,
-    slack_client_mock,
-    slack_should_use_v2_api_mock,
-    get_channels_with_search_mock,
-    create_report_slack_chart,
-):
-    """
-    ExecuteReport Command: Test chart slack report schedule
-    while converting the recipients list to SlackV2.
-    """
-    # setup screenshot mock
-    screenshot_mock.return_value = SCREENSHOT_FILE
-    channel_id = "slack_channel_id"
-    get_channels_with_search_mock.return_value = [
-        {
-            "id": channel_id,
-            "name": "slack_channel",
-            "is_member": True,
-            "is_private": False,
-        },
-    ]
-
-    with freeze_time("2020-01-01T00:00:00Z"):
-        with patch(
-            "superset.extensions.stats_logger_manager.instance.gauge"
-        ) as statsd_mock:
-            AsyncExecuteReportScheduleCommand(
-                TEST_ID, create_report_slack_chart.id, datetime.utcnow()
-            ).run()
-
-            assert (
-                slack_client_mock.return_value.files_upload_v2.call_args[1]["channel"]
-                == channel_id
-            )
-            assert (
-                slack_client_mock.return_value.files_upload_v2.call_args[1]["file"]
-                == SCREENSHOT_FILE
-            )
-
-            # Assert that the report recipients were updated
-            assert create_report_slack_chart.recipients[
-                0
-            ].recipient_config_json == json.dumps({"target": channel_id})
-            assert (
-                create_report_slack_chart.recipients[0].type
-                == ReportRecipientType.SLACKV2
-            )
-
-            # Assert logs are correct
-            assert_log(ReportState.SUCCESS)
-            # this will send a warning
-            assert statsd_mock.call_args_list[0] == call(
-                "reports.slack.send.warning", 1
-            )
-            assert statsd_mock.call_args_list[1] == call("reports.slack.send.ok", 1)
-
-
-@patch("superset.commands.report.execute.get_channels_with_search")
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=True)
-@patch("superset.reports.notifications.slackv2.get_slack_client")
-@patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
-def test_slack_chart_report_schedule_converts_to_v2_channel_with_hash(
-    screenshot_mock,
-    slack_client_mock,
-    slack_should_use_v2_api_mock,
-    get_channels_with_search_mock,
-):
-    """
-    ExecuteReport Command: Test converting a Slack report to v2 when
-    the channel name includes the leading hash (supported in v1).
-    """
-    # setup screenshot mock
-    screenshot_mock.return_value = SCREENSHOT_FILE
-    channel_id = "slack_channel_id"
-    chart = db.session.query(Slice).first()
-    report_schedule = create_report_notification(
-        slack_channel="#slack_channel", chart=chart
-    )
-    get_channels_with_search_mock.return_value = [
-        {
-            "id": channel_id,
-            "name": "slack_channel",
-            "is_member": True,
-            "is_private": False,
-        },
-    ]
-
-    with freeze_time("2020-01-01T00:00:00Z"):
-        with patch(
-            "superset.extensions.stats_logger_manager.instance.gauge"
-        ) as statsd_mock:
-            AsyncExecuteReportScheduleCommand(
-                TEST_ID, report_schedule.id, datetime.utcnow()
-            ).run()
-
-            assert (
-                slack_client_mock.return_value.files_upload_v2.call_args[1]["channel"]
-                == channel_id
-            )
-            assert (
-                slack_client_mock.return_value.files_upload_v2.call_args[1]["file"]
-                == SCREENSHOT_FILE
-            )
-
-            # Assert that the report recipients were updated
-            assert report_schedule.recipients[0].recipient_config_json == json.dumps(
-                {"target": channel_id}
-            )
-            assert report_schedule.recipients[0].type == ReportRecipientType.SLACKV2
-
-            # Assert logs are correct
-            assert_log(ReportState.SUCCESS)
-            # this will send a warning
-            assert statsd_mock.call_args_list[0] == call(
-                "reports.slack.send.warning", 1
-            )
-            assert statsd_mock.call_args_list[1] == call("reports.slack.send.ok", 1)
-
-    cleanup_report_schedule(report_schedule)
-
-
-@patch("superset.commands.report.execute.get_channels_with_search")
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=True)
-@patch("superset.reports.notifications.slackv2.get_slack_client")
-@patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
-def test_slack_chart_report_schedule_fails_to_converts_to_v2(
-    screenshot_mock,
-    slack_client_mock,
-    slack_should_use_v2_api_mock,
-    get_channels_with_search_mock,
-):
-    """
-    ExecuteReport Command: Test converting a Slack report to v2 fails.
-    """
-    # setup screenshot mock
-    screenshot_mock.return_value = SCREENSHOT_FILE
-    channel_id = "slack_channel_id"
-    chart = db.session.query(Slice).first()
-    report_schedule = create_report_notification(
-        slack_channel="#slack_channel,my_member_ID", chart=chart
-    )
-    get_channels_with_search_mock.return_value = [
-        {
-            "id": channel_id,
-            "name": "slack_channel",
-            "is_member": True,
-            "is_private": False,
-        },
-    ]
-
-    with pytest.raises(ReportScheduleSystemErrorsException):
-        AsyncExecuteReportScheduleCommand(
-            TEST_ID, report_schedule.id, datetime.utcnow()
-        ).run()
-
-    # Assert failuer with proper log
-    expected_message = (
-        "Failed to update slack recipients to v2: "
-        "Could not find the following channels: my_member_ID"
-    )
-    assert_log(ReportState.ERROR, error_message=expected_message)
-
-    # Assert that previous configuration was kept for manual correction
-    assert report_schedule.recipients[0].recipient_config_json == json.dumps(
-        {"target": "#slack_channel,my_member_ID"}
-    )
-    assert report_schedule.recipients[0].type == ReportRecipientType.SLACK
-
-    cleanup_report_schedule(report_schedule)
-
-
 @pytest.mark.usefixtures("create_report_slack_chartv2")
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=True)
 @patch("superset.reports.notifications.slackv2.get_slack_client")
 @patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
 def test_slack_chart_report_schedule_v2(
     screenshot_mock,
     slack_client_mock,
-    slack_should_use_v2_api_mock,
     create_report_slack_chartv2,
 ):
     """
@@ -1540,11 +1360,11 @@ def test_slack_chart_report_schedule_v2(
 @pytest.mark.usefixtures(
     "load_birth_names_dashboard_with_slices", "create_report_slack_chart"
 )
-@patch("superset.utils.slack.get_slack_client")
+@patch("superset.reports.notifications.slackv2.get_slack_client")
 @patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
 def test_slack_chart_report_schedule_with_errors(
     screenshot_mock,
-    web_client_mock,
+    slack_client_mock,
     create_report_slack_chart,
 ):
     """
@@ -1566,7 +1386,7 @@ def test_slack_chart_report_schedule_with_errors(
     ]
 
     for idx, er in enumerate(slack_errors):  # noqa: B007
-        web_client_mock.side_effect = [SlackApiError(None, None), er]
+        slack_client_mock.side_effect = er
 
         with pytest.raises(ReportScheduleClientErrorsException):
             AsyncExecuteReportScheduleCommand(
@@ -1594,8 +1414,7 @@ def test_slack_chart_report_schedule_with_errors(
 @pytest.mark.usefixtures(
     "load_birth_names_dashboard_with_slices", "create_report_slack_chart_with_csv"
 )
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=False)
-@patch("superset.reports.notifications.slack.get_slack_client")
+@patch("superset.reports.notifications.slackv2.get_slack_client")
 @patch("superset.utils.csv.urllib.request.urlopen")
 @patch("superset.utils.csv.urllib.request.OpenerDirector.open")
 @patch("superset.utils.csv.get_chart_csv_data")
@@ -1604,11 +1423,10 @@ def test_slack_chart_report_schedule_with_csv(
     mock_open,
     mock_urlopen,
     slack_client_mock_class,
-    slack_should_use_v2_api_mock,
     create_report_slack_chart_with_csv,
 ):
     """
-    ExecuteReport Command: Test chart slack report V1 schedule with CSV
+    ExecuteReport Command: Test chart slack report schedule with CSV
     """
     # setup csv mock
     response = Mock()
@@ -1629,11 +1447,11 @@ def test_slack_chart_report_schedule_with_csv(
         ).run()
 
         assert (
-            slack_client_mock_class.return_value.files_upload.call_args[1]["channels"]
+            slack_client_mock_class.return_value.files_upload_v2.call_args[1]["channel"]
             == channel_name
         )
         assert (
-            slack_client_mock_class.return_value.files_upload.call_args[1]["file"]
+            slack_client_mock_class.return_value.files_upload_v2.call_args[1]["file"]
             == CSV_FILE
         )
 
@@ -1644,17 +1462,15 @@ def test_slack_chart_report_schedule_with_csv(
 @pytest.mark.usefixtures(
     "load_birth_names_dashboard_with_slices", "create_report_slack_chart_with_text"
 )
-@patch("superset.reports.notifications.slack.should_use_v2_api", return_value=False)
 @patch("superset.utils.csv.urllib.request.urlopen")
 @patch("superset.utils.csv.urllib.request.OpenerDirector.open")
-@patch("superset.reports.notifications.slack.get_slack_client")
+@patch("superset.reports.notifications.slackv2.get_slack_client")
 @patch("superset.utils.csv.get_chart_dataframe")
 def test_slack_chart_report_schedule_with_text(
     dataframe_mock,
     slack_client_mock_class,
     mock_open,
     mock_urlopen,
-    slack_should_use_v2_api_mock,
     create_report_slack_chart_with_text,
 ):
     """
@@ -1786,7 +1602,7 @@ def test_report_schedule_success_grace(create_alert_slack_chart_success):
 @pytest.mark.usefixtures("create_alert_slack_chart_grace")
 @patch("superset.utils.slack.WebClient.files_upload")
 @patch("superset.utils.screenshots.ChartScreenshot.get_screenshot")
-@patch("superset.reports.notifications.slack.get_slack_client")
+@patch("superset.reports.notifications.slackv2.get_slack_client")
 def test_report_schedule_success_grace_end(
     slack_client_mock_class,
     screenshot_mock,
