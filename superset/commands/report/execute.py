@@ -70,7 +70,6 @@ from superset.reports.notifications.base import NotificationContent
 from superset.reports.notifications.exceptions import (
     NotificationError,
     NotificationParamException,
-    SlackV1NotificationError,
 )
 from superset.tasks.utils import get_executor
 from superset.utils import json
@@ -727,6 +726,30 @@ class BaseReportState:
             header_data=header_data,
         )
 
+    def _ensure_slack_v2(
+        self,
+        recipients: list[ReportRecipients],
+    ) -> list[SupersetError]:
+        """
+        Proactively upgrade any SLACK recipients to SLACKV2.
+        Returns a list of errors if the upgrade fails.
+        """
+        errors: list[SupersetError] = []
+        if any(r.type == ReportRecipientType.SLACK for r in recipients):
+            try:
+                self.update_report_schedule_slack_v2()
+            except UpdateFailedError as ex:
+                errors.append(
+                    SupersetError(
+                        message=ex.message,
+                        error_type=SupersetErrorType.REPORT_NOTIFICATION_ERROR,
+                        level=(
+                            ErrorLevel.ERROR if ex.status >= 500 else ErrorLevel.WARNING
+                        ),
+                    )
+                )
+        return errors
+
     def _send(
         self,
         notification_content: NotificationContent,
@@ -737,29 +760,22 @@ class BaseReportState:
 
         :raises: CommandException
         """
-        notification_errors: list[SupersetError] = []
+        notification_errors = self._ensure_slack_v2(recipients)
         for recipient in recipients:
+            # Skip recipients that failed to upgrade from SLACK to SLACKV2
+            if recipient.type == ReportRecipientType.SLACK:
+                continue
             notification = create_notification(recipient, notification_content)
             try:
-                try:
-                    if app.config["ALERT_REPORTS_NOTIFICATION_DRY_RUN"]:
-                        logger.info(
-                            "Would send notification for alert %s, to %s. "
-                            "ALERT_REPORTS_NOTIFICATION_DRY_RUN is enabled, "
-                            "set it to False to send notifications.",
-                            self._report_schedule.name,
-                            recipient.recipient_config_json,
-                        )
-                    else:
-                        notification.send()
-                except SlackV1NotificationError as ex:
-                    # The slack notification should be sent with the v2 api
+                if app.config["ALERT_REPORTS_NOTIFICATION_DRY_RUN"]:
                     logger.info(
-                        "Attempting to upgrade the report to Slackv2: %s", str(ex)
+                        "Would send notification for alert %s, to %s. "
+                        "ALERT_REPORTS_NOTIFICATION_DRY_RUN is enabled, "
+                        "set it to False to send notifications.",
+                        self._report_schedule.name,
+                        recipient.recipient_config_json,
                     )
-                    self.update_report_schedule_slack_v2()
-                    recipient.type = ReportRecipientType.SLACKV2
-                    notification = create_notification(recipient, notification_content)
+                else:
                     notification.send()
             except (
                 UpdateFailedError,
