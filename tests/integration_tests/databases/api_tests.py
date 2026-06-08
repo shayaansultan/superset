@@ -3445,7 +3445,10 @@ class TestDatabaseApi(SupersetTestCase):
                                 "type": "string",
                                 "x-encrypted-extra": True,
                             },
-                            "query": {"type": "object"},
+                            "query": {
+                                "type": "object",
+                                "additionalProperties": {},
+                            },
                         },
                         "type": "object",
                     },
@@ -3526,7 +3529,10 @@ class TestDatabaseApi(SupersetTestCase):
                     "name": "Google Sheets",
                     "parameters": {
                         "properties": {
-                            "catalog": {"type": "object"},
+                            "catalog": {
+                                "type": "object",
+                                "additionalProperties": {},
+                            },
                             "oauth2_client_info": {
                                 "default": {
                                     "authorization_request_uri": "https://accounts.google.com/o/oauth2/v2/auth",
