@@ -14,6 +14,8 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+"""Command to prune execution logs from report schedules."""
+
 import logging
 from datetime import datetime, timedelta
 
@@ -30,12 +32,19 @@ logger = logging.getLogger(__name__)
 
 
 class AsyncPruneReportScheduleLogCommand(BaseCommand):
-    """
-    Prunes logs from all report schedules
+    """Prune execution logs from all report schedules.
+
+    Iterates over every :class:`ReportSchedule` that has a non-null
+    ``log_retention`` value and bulk-deletes execution log rows whose
+    timestamp is older than the per-schedule retention period.
+    Errors encountered during individual schedule deletions are
+    collected and raised together as a single
+    :class:`ReportSchedulePruneLogError`.
     """
 
     @transaction()
     def run(self) -> None:
+        """Delete logs older than each schedule's retention period."""
         self.validate()
         prune_errors = []
 
@@ -60,4 +69,5 @@ class AsyncPruneReportScheduleLogCommand(BaseCommand):
             raise ReportSchedulePruneLogError(";".join(prune_errors))
 
     def validate(self) -> None:
+        """Validate prerequisites (no-op for this command)."""
         pass

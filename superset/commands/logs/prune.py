@@ -14,6 +14,8 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+"""Command to prune stale rows from the common Log table."""
+
 import logging
 import time
 from datetime import datetime, timedelta
@@ -121,4 +123,5 @@ class LogPruneCommand(BaseCommand):
         )
 
     def validate(self) -> None:
+        """Validate prerequisites (no-op for this command)."""
         pass
