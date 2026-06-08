@@ -20,7 +20,6 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
-from slack_sdk.errors import SlackApiError
 
 from superset.reports.notifications.slackv2 import SlackV2Notification
 from superset.utils.core import HeaderDataType
@@ -40,10 +39,9 @@ def mock_header_data() -> HeaderDataType:
     }
 
 
-def test_get_channel_with_multi_recipients(mock_header_data) -> None:
+def test_get_channels_with_multi_recipients(mock_header_data) -> None:
     """
-    Test the _get_channel function to ensure it will return a string
-    with recipients separated by commas without interstitial spacing
+    Test the _get_channels function to ensure it will return a list of channels
     """
     from superset.reports.models import ReportRecipients, ReportRecipientType
     from superset.reports.notifications.base import NotificationContent
@@ -64,16 +62,14 @@ def test_get_channel_with_multi_recipients(mock_header_data) -> None:
     slack_notification = SlackNotification(
         recipient=ReportRecipients(
             type=ReportRecipientType.SLACK,
-            recipient_config_json='{"target": "some_channel; second_channel, third_channel"}',  # noqa: E501
+            recipient_config_json='{"target": "some_channel, second_channel, third_channel"}',  # noqa: E501
         ),
         content=content,
     )
 
-    result = slack_notification._get_channel()
+    result = slack_notification._get_channels()
 
-    assert result == "some_channel,second_channel,third_channel"
-
-    # Test if the recipient configuration JSON is valid when using a SlackV2 recipient type  # noqa: E501
+    assert result == ["some_channel", "second_channel", "third_channel"]
 
 
 def test_valid_recipient_config_json_slackv2(mock_header_data) -> None:
@@ -107,8 +103,6 @@ def test_valid_recipient_config_json_slackv2(mock_header_data) -> None:
     result = slack_notification._recipient.recipient_config_json
 
     assert result == '{"target": "some_channel"}'
-
-    # Ensure _get_inline_files function returns the correct tuple when content has screenshots  # noqa: E501
 
 
 def test_get_inline_files_with_screenshots(mock_header_data) -> None:
@@ -144,8 +138,6 @@ def test_get_inline_files_with_screenshots(mock_header_data) -> None:
     result = slack_notification._get_inline_files()
 
     assert result == ("png", [b"screenshot1", b"screenshot2"])
-
-    # Ensure _get_inline_files function returns None when content has no screenshots or csv  # noqa: E501
 
 
 def test_get_inline_files_with_no_screenshots_or_csv(mock_header_data) -> None:
@@ -242,19 +234,18 @@ def test_send_slackv2(
     )
 
 
-@patch("superset.reports.notifications.slack.g")
-@patch("superset.reports.notifications.slack.logger")
-@patch("superset.utils.slack.get_slack_client")
-@patch("superset.reports.notifications.slack.get_slack_client")
-def test_send_slack(
+@patch("superset.reports.notifications.slackv2.g")
+@patch("superset.reports.notifications.slackv2.logger")
+@patch("superset.reports.notifications.slackv2.get_slack_client")
+def test_send_slack_legacy_type_uses_v2(
     slack_client_mock: MagicMock,
-    slack_client_mock_util: MagicMock,
     logger_mock: MagicMock,
     flask_global_mock: MagicMock,
     mock_header_data,
 ) -> None:
-    # `superset.models.helpers`, a dependency of following imports,
-    # requires app context
+    """
+    Test that SlackNotification (legacy SLACK type) delegates to V2 implementation.
+    """
     from superset.reports.models import ReportRecipients, ReportRecipientType
     from superset.reports.notifications.base import NotificationContent
     from superset.reports.notifications.slack import SlackNotification
@@ -262,9 +253,6 @@ def test_send_slack(
     execution_id = uuid.uuid4()
     flask_global_mock.logs_context = {"execution_id": execution_id}
     slack_client_mock.return_value.chat_postMessage.return_value = {"ok": True}
-    slack_client_mock_util.return_value.conversations_list.side_effect = SlackApiError(
-        "scope not found", "error"
-    )
 
     content = NotificationContent(
         name="test alert",
@@ -281,76 +269,7 @@ def test_send_slack(
 
     notification = SlackNotification(
         recipient=ReportRecipients(
-            type=ReportRecipientType.SLACKV2,
-            recipient_config_json='{"target": "some_channel"}',
-        ),
-        content=content,
-    )
-    notification.send()
-
-    logger_mock.info.assert_called_with(
-        "Report sent to slack", extra={"execution_id": execution_id}
-    )
-    slack_client_mock.return_value.chat_postMessage.assert_called_with(
-        channel="some_channel",
-        text="""*test alert*
-
-<p>This is <a href="#">a test</a> alert</p><br />
-
-<None|Explore in Superset>
-
-```
-|    |   A |   B | C                                        |
-|---:|----:|----:|:-----------------------------------------|
-|  0 |   1 |   4 | 111                                      |
-|  1 |   2 |   5 | 222                                      |
-|  2 |   3 |   6 | <a href="http://www.example.com">333</a> |
-```
-""",
-    )
-
-
-@patch("superset.reports.notifications.slack.g")
-@patch("superset.reports.notifications.slack.logger")
-@patch("superset.utils.slack.get_slack_client")
-@patch("superset.reports.notifications.slack.get_slack_client")
-def test_send_slack_no_feature_flag(
-    slack_client_mock: MagicMock,
-    slack_client_mock_util: MagicMock,
-    logger_mock: MagicMock,
-    flask_global_mock: MagicMock,
-    mock_header_data,
-) -> None:
-    # `superset.models.helpers`, a dependency of following imports,
-    # requires app context
-    from superset.reports.models import ReportRecipients, ReportRecipientType
-    from superset.reports.notifications.base import NotificationContent
-    from superset.reports.notifications.slack import SlackNotification
-
-    execution_id = uuid.uuid4()
-    flask_global_mock.logs_context = {"execution_id": execution_id}
-    slack_client_mock.return_value.chat_postMessage.return_value = {"ok": True}
-    # scopes are valid but the feature flag is off. It should still run Slack v1
-    slack_client_mock_util.return_value.conversations_list.return_value = {
-        "channels": [{"id": "foo", "name": "bar"}]
-    }
-
-    content = NotificationContent(
-        name="test alert",
-        header_data=mock_header_data,
-        embedded_data=pd.DataFrame(
-            {
-                "A": [1, 2, 3],
-                "B": [4, 5, 6],
-                "C": ["111", "222", '<a href="http://www.example.com">333</a>'],
-            }
-        ),
-        description='<p>This is <a href="#">a test</a> alert</p><br />',
-    )
-
-    notification = SlackNotification(
-        recipient=ReportRecipients(
-            type=ReportRecipientType.SLACKV2,
+            type=ReportRecipientType.SLACK,
             recipient_config_json='{"target": "some_channel"}',
         ),
         content=content,
