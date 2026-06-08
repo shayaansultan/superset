@@ -14,7 +14,7 @@ apispec==6.6.1
     #   flask-appbuilder
 apsw==3.50.1.0
     # via shillelagh
-async-timeout==4.0.3
+async-timeout==5.0.1
     # via -r requirements/base.in
 attrs==25.3.0
     # via
